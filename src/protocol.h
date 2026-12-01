@@ -5,9 +5,9 @@
 #include <netinet/in.h>
 
 #define VERSION 1
-#define MAX_PACKET_SIZE 1472
+#define MAX_PACKET_SIZE 1472   //(1500(Ethernet MTU)-20(IP Header)-8(UDP Header))
 #define HEADER_SIZE 20
-#define MAX_PAYLOAD (MAX_PACKET_SIZE - HEADER_SIZE)
+#define MAX_PAYLOAD (MAX_PACKET_SIZE - HEADER_SIZE)   //1452 Bytes
 
 #define JOIN 1
 #define PEER_LIST 2

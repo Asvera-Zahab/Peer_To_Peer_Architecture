@@ -1,4 +1,3 @@
-
 #include "protocol.h"
 #include "membership.h"
 
@@ -12,6 +11,10 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 
+#include <time.h>
+#include <ifaddrs.h>
+#include <net/if.h>
+
 volatile sig_atomic_t running = 1;
 
 int sockfd;
@@ -20,6 +23,88 @@ uint32_t my_id;
 void handle_signal(int signal_number) {
     (void)signal_number;
     running = 0;
+}
+
+void send_join_request(const char *ip, const char *port_text, const char *name) 
+{
+    int port = atoi(port_text);
+
+    if (port < 1 || port > 65535) {
+        printf("Invalid port number.\n");
+        return;
+    }
+
+    struct sockaddr_in bootstrap = {0};
+
+    bootstrap.sin_family = AF_INET;
+    bootstrap.sin_port = htons(port);
+
+    if (inet_pton(AF_INET, ip, &bootstrap.sin_addr) != 1) {
+        printf("Invalid bootstrap IP address.\n");
+        return;
+    }
+
+    send_packet(sockfd, &bootstrap, JOIN, my_id, (char *)name);
+
+    printf("[JOINING] Request sent to %s:%d\n", ip, port);
+}
+
+void show_help(const char *name, uint32_t id, int port) {
+
+    printf("\n========== PEER INFORMATION ==========\n");
+
+    printf("Name: %s\n", name);
+    printf("ID:   %u\n", id);
+    printf("Port: %d\n", port);
+
+    printf("IP Address(es): ");
+
+    struct ifaddrs *interfaces;
+    struct ifaddrs *current;
+
+    if (getifaddrs(&interfaces) == -1) {
+        printf("Unable to retrieve IP address.\n");
+    }
+    else {
+
+        int found = 0;
+
+        for (current = interfaces; current != NULL; current = current->ifa_next) {
+
+            if (current->ifa_addr == NULL)
+                continue;
+
+            if (current->ifa_addr->sa_family == AF_INET &&
+                (current->ifa_flags & IFF_UP) &&
+                !(current->ifa_flags & IFF_LOOPBACK)) {
+
+                struct sockaddr_in *address =
+                    (struct sockaddr_in *)current->ifa_addr;
+
+                char ip[INET_ADDRSTRLEN];
+
+                inet_ntop(AF_INET, &address->sin_addr, ip, sizeof(ip));
+
+                printf("%s ", ip);
+                found = 1;
+            }
+        }
+
+        if (!found)
+            printf("No active IPv4 address found.");
+
+        freeifaddrs(interfaces);
+    }
+
+    printf("\n\n============== COMMANDS ==============\n");
+
+    printf("/help        - Show peer information and commands\n");
+    printf("/peers       - Show active peers\n");
+    printf("/join IP PORT - Join through an existing peer\n");
+    printf("/quit        - Leave the group\n");
+    printf("======================================\n");
+
+    printf("You can also type a message to chat.\n\n");
 }
 
 void *receiver_thread(void *arg) {
@@ -56,7 +141,6 @@ void *heartbeat_thread(void *arg) {
 }
 
 int main(int argc, char *argv[]) {
-
     if (argc != 3 && argc != 5) {
         printf("Usage: ./peer <name> <port> [bootstrap_ip bootstrap_port]\n");
         return 1;
@@ -113,24 +197,10 @@ int main(int argc, char *argv[]) {
     pthread_create(&heartbeat, NULL, heartbeat_thread, NULL);
 
     if (argc == 5) {
-        struct sockaddr_in bootstrap = {0};
-
-        bootstrap.sin_family = AF_INET;
-        bootstrap.sin_port = htons(atoi(argv[4]));
-
-        if (inet_pton(AF_INET, argv[3],
-                      &bootstrap.sin_addr) != 1) {
-            printf("Invalid bootstrap IP address.\n");
-            running = 0;
-        } else {
-            send_packet(sockfd, &bootstrap, JOIN, my_id, name);
-        }
+        send_join_request(argv[3], argv[4], name);
     }
 
-    printf("\nCommands:\n");
-    printf("/peers - Show active peers\n");
-    printf("/quit  - Leave the group\n");
-    printf("Type a message to chat.\n\n");
+    show_help(name, my_id, port);
 
     char input[MAX_PAYLOAD + 1];
 
@@ -140,8 +210,25 @@ int main(int argc, char *argv[]) {
 
         input[strcspn(input, "\n")] = '\0';
 
-        if (strcmp(input, "/peers") == 0) {
+        if (strcmp(input, "/help") == 0) {
+            show_help(name, my_id, port);
+        }
+
+        else if (strcmp(input, "/peers") == 0) {
             membership_show();
+        }
+
+        else if (strncmp(input, "/join ", 6) == 0) {
+            char ip[INET_ADDRSTRLEN];
+            char port[16];
+            char extra;
+
+            if (sscanf(input, "/join %15s %15s %c", ip, port, &extra) != 2) {
+                printf("Usage: /join IP PORT\n");
+            }
+            else {
+                send_join_request(ip, port, name);
+            }
         }
 
         else if (strcmp(input, "/quit") == 0) {

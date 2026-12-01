@@ -1,4 +1,3 @@
-
 #include "membership.h"
 
 #include <stdio.h>
@@ -43,7 +42,7 @@ static void add_peer(uint32_t id, const char *name,
         peers[peer_count].last_seen = time(NULL);
         peers[peer_count].active = 1;
 
-        printf("\n[JOINED] %s\n", name);
+        printf("\n  [JOINED] %s\n", name);
         peer_count++;
     }
 
@@ -66,7 +65,7 @@ static void send_peer_list(struct sockaddr_in *destination) {
     payload[0] = '\0';
 
     // Include this peer in the list.
-    snprintf(payload, sizeof(payload), "%u,%s,127.0.0.1,%d",
+    snprintf(payload, sizeof(payload), "%u,%s,127.0.0.1,%d",    //1001,Alice,127.0.0.1,5001
              my_id, my_name, my_port);
 
     pthread_mutex_lock(&peer_lock);
@@ -216,7 +215,7 @@ void membership_handle_packet(unsigned char *packet, int length,
         for (int i = 0; i < peer_count; i++) {
             if (peers[i].id == header.sender_id) {
                 peers[i].active = 0;
-                printf("\n[LEFT] %s disconnected\n",
+                printf("\n  [LEFT] %s disconnected\n",
                        peers[i].name);
                 break;
             }
@@ -268,7 +267,7 @@ void membership_check_timeouts(void) {
 
             peers[i].active = 0;
 
-            printf("\n[OFFLINE] %s disconnected\n",
+            printf("\n  [OFFLINE] %s disconnected\n",
                    peers[i].name);
         }
     }
