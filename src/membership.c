@@ -1,4 +1,6 @@
 #include "membership.h"
+#include "reliability.h"
+#include "chat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,7 +44,7 @@ static void add_peer(uint32_t id, const char *name,
         peers[peer_count].last_seen = time(NULL);
         peers[peer_count].active = 1;
 
-        printf("\n  [JOINED] %s\n", name);
+        printf("  [JOINED] %s\n", name);
         peer_count++;
     }
 
@@ -215,7 +217,7 @@ void membership_handle_packet(unsigned char *packet, int length,
         for (int i = 0; i < peer_count; i++) {
             if (peers[i].id == header.sender_id) {
                 peers[i].active = 0;
-                printf("\n  [LEFT] %s disconnected\n",
+                printf("  [LEFT] %s disconnected\n",
                        peers[i].name);
                 break;
             }
@@ -238,8 +240,14 @@ void membership_handle_packet(unsigned char *packet, int length,
             }
         }
 
-        printf("\n%s: %s\n", sender_name, payload);
-        pthread_mutex_unlock(&peer_lock);
+        pthread_mutex_unlock(&peer_lock);  //no longer print ,sg directly in chat
+
+        chat_handle_message(
+            header.sender_id,
+            header.seq_no,
+            sender_name,
+            payload
+        );
     }
 }
 
@@ -267,7 +275,7 @@ void membership_check_timeouts(void) {
 
             peers[i].active = 0;
 
-            printf("\n  [OFFLINE] %s disconnected\n",
+            printf("  [OFFLINE] %s disconnected\n",
                    peers[i].name);
         }
     }
@@ -313,15 +321,47 @@ void membership_show(void) {
     pthread_mutex_unlock(&peer_lock);
 }
 
+
 void membership_chat(const char *message) {
+
+    if (message == NULL)
+        return;
+
+    size_t message_length = strlen(message);
+
+    if (message_length > MAX_PAYLOAD) {
+        printf("Message is too long.\n");
+        return;
+    }
+
+    struct sockaddr_in destinations[MAX_PEERS];
+    int destination_count = 0;
+
+    /* Collect active peer addresses */
     pthread_mutex_lock(&peer_lock);
 
     for (int i = 0; i < peer_count; i++) {
+
         if (peers[i].active) {
-            send_packet(sockfd, &peers[i].address,
-                        CHAT, my_id, message);
+            destinations[destination_count] = peers[i].address;
+            destination_count++;
         }
     }
 
     pthread_mutex_unlock(&peer_lock);
+
+    /* Reliably send the message to each active peer */
+    for (int i = 0; i < destination_count; i++) {
+
+        if (reliability_send(
+                &destinations[i],
+                CHAT,
+                0,
+                message,
+                (uint16_t)message_length) < 0) {
+
+            printf("[RELIABILITY] Failed to send message to a peer.\n");
+        }
+    }
 }
+

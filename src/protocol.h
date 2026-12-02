@@ -43,6 +43,18 @@ void decode_header(unsigned char *buffer, PacketHeader *header);
 
 uint16_t calculate_checksum(unsigned char *data, int length);
 
+/* New function: send a packet with custom sequence and ACK numbers.
+   Payload can contain text or binary data. */
+int send_packet_ex(int sockfd,
+                   struct sockaddr_in *destination,
+                   uint8_t type,
+                   uint32_t sender_id,
+                   uint32_t seq_no,
+                   uint32_t ack_no,
+                   uint16_t flags,
+                   const void *payload,
+                   uint16_t payload_length);
+                   
 int send_packet(int sockfd, struct sockaddr_in *destination,
                 uint8_t type, uint32_t sender_id,
                 const char *payload);

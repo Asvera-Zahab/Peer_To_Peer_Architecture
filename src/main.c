@@ -1,5 +1,7 @@
 #include "protocol.h"
 #include "membership.h"
+#include "reliability.h"
+#include "chat.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,7 +122,27 @@ void *receiver_thread(void *arg) {
                               &sender_length);
 
         if (length > 0) {
-            membership_handle_packet(buffer, length, &sender);
+            PacketHeader header;
+            if (!validate_packet(buffer, length, &header))
+                continue;
+
+            /* Handle acknowledgements */
+            if (header.type == ACK) {
+                reliability_handle_ack(&header, &sender);
+            }
+
+            /* Handle reliable chat packets */
+            else if (header.type == CHAT) {
+
+                if (reliability_handle_data(&header, &sender)) {
+                    membership_handle_packet(buffer, length, &sender);
+                }
+            }
+
+            /* Handle normal membership packets */
+            else {
+                membership_handle_packet(buffer, length, &sender);
+            }
         }
     }
 
@@ -128,15 +150,19 @@ void *receiver_thread(void *arg) {
 }
 
 void *heartbeat_thread(void *arg) {
+    int counter = 0;
     while (running) {
-        sleep(2);
-
-        if (running) {
+        usleep(100000);  // 100 ms
+        if (!running)
+            break;
+        reliability_check_timeouts();
+        counter++;
+        if (counter >= 20) {
             membership_send_heartbeat();
             membership_check_timeouts();
+            counter = 0;
         }
     }
-
     return NULL;
 }
 
@@ -185,6 +211,8 @@ int main(int argc, char *argv[]) {
     }
 
     membership_init(sockfd, my_id, name, port);
+    reliability_init(sockfd, my_id);
+    chat_init();
 
     printf("\nPeer started successfully!\n");
     printf("Name: %s\n", name);
