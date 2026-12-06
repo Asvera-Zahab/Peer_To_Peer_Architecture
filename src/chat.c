@@ -74,7 +74,7 @@ void chat_init(void)
 
     pthread_mutex_unlock(&chat_lock);
 
-    printf("[CHAT] Module initialized.\n");
+    //printf("[CHAT] Module initialized.\n");
 }
 
 

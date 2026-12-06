@@ -126,7 +126,7 @@ void reliability_init(int socket_fd, uint32_t local_id)
 
     pthread_mutex_unlock(&reliability_lock);
 
-    printf("[RELIABILITY] Module initialized.\n");
+    //printf("[RELIABILITY] Module initialized.\n");
 }
 
 
@@ -160,7 +160,7 @@ int reliability_send(struct sockaddr_in *destination,
 
     if (slot == -1) {
         pthread_mutex_unlock(&reliability_lock);
-        printf("[RELIABILITY] Pending packet limit reached.\n");
+        //printf("[RELIABILITY] Pending packet limit reached.\n");
         return -1;
     }
 
@@ -168,7 +168,7 @@ int reliability_send(struct sockaddr_in *destination,
 
     if (sequence == NULL) {
         pthread_mutex_unlock(&reliability_lock);
-        printf("[RELIABILITY] Peer tracking limit reached.\n");
+        //printf("[RELIABILITY] Peer tracking limit reached.\n");
         return -1;
     }
 
@@ -241,8 +241,8 @@ void reliability_handle_ack(const PacketHeader *header,
 
             p->active = 0;
 
-            printf("[RELIABILITY] ACK received for sequence %u.\n",
-                   header->ack_no);
+            //printf("[RELIABILITY] ACK received for sequence %u.\n",
+            //       header->ack_no);
 
             break;
         }
@@ -319,7 +319,7 @@ int reliability_handle_data(const PacketHeader *header,
 
     if (peer == NULL) {
 
-        printf("[RELIABILITY] Cannot track another peer.\n");
+        //printf("[RELIABILITY] Cannot track another peer.\n");
 
     } else {
 
@@ -356,8 +356,8 @@ int reliability_handle_data(const PacketHeader *header,
 
     if (is_duplicate) {
 
-        printf("[RELIABILITY] Duplicate packet %u ignored.\n",
-               header->seq_no);
+        //printf("[RELIABILITY] Duplicate packet %u ignored.\n",
+        //       header->seq_no);
 
         return 0;
     }
@@ -390,8 +390,8 @@ void reliability_check_timeouts(void)
         /* Stop after the maximum number of retries */
         if (p->retries >= MAX_RETRIES) {
 
-            printf("[RELIABILITY] No ACK for sequence %u. "
-                   "Giving up.\n", p->seq_no);
+            //printf("[RELIABILITY] No ACK for sequence %u. "
+            //       "Giving up.\n", p->seq_no);
 
             p->active = 0;
             continue;
@@ -415,14 +415,14 @@ void reliability_check_timeouts(void)
 
         if (result >= 0) {
 
-            printf("[RELIABILITY] Retransmitting sequence %u "
-                   "(attempt %d).\n",
-                   p->seq_no, p->retries);
+            //printf("[RELIABILITY] Retransmitting sequence %u "
+            //       "(attempt %d).\n",
+            //       p->seq_no, p->retries);
 
         } else {
 
-            printf("[RELIABILITY] Retransmission failed "
-                   "for sequence %u.\n", p->seq_no);
+            //printf("[RELIABILITY] Retransmission failed "
+            //       "for sequence %u.\n", p->seq_no);
         }
     }
 
