@@ -1,6 +1,6 @@
 /* test_catalog.h */
 
-#include "../src/file_catalog.c"
+#include "../src/file_catalog.h"
 
 #include <stdio.h>
 #include <stdlib.h>

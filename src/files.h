@@ -2,6 +2,8 @@
 #define FILES_H
 
 #include <stdint.h>
+#include <stddef.h>
+#include <netinet/in.h>
 
 /* Initialize file-sharing modules */
 int files_init(uint32_t peer_id);
