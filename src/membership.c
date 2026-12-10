@@ -16,6 +16,12 @@ static uint32_t my_id;
 static char my_name[MAX_NAME_LENGTH + 1];
 static int my_port;
 
+/* store each destination's peer ID along with its addr */
+typedef struct {
+    uint32_t peer_id;
+    struct sockaddr_in address;
+} ChatDestination;
+
 static pthread_mutex_t peer_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void add_peer(uint32_t id, const char *name,
@@ -228,25 +234,53 @@ void membership_handle_packet(unsigned char *packet, int length,
 
     else if (header.type == CHAT) {
 
-        pthread_mutex_lock(&peer_lock);
+        /* First 4 bytes contain the chat sequence number */
+        if (header.length < sizeof(uint32_t))
+            return;
 
-        const char *sender_name = "Unknown";
+        uint32_t network_chat_seq;
+
+        memcpy(&network_chat_seq, 
+            packet + HEADER_SIZE,
+            sizeof(uint32_t));
+
+        uint32_t chat_seq = ntohl(network_chat_seq);
+
+        /* Extract the actual chat message */
+        char message[MAX_PAYLOAD + 1];
+
+        size_t message_length =
+            header.length - sizeof(uint32_t);
+
+        memcpy(message,
+            packet + HEADER_SIZE + sizeof(uint32_t),
+            message_length);
+
+        message[message_length] = '\0';
+
+        /* Find and copy the sender's name */
+        char sender_name[MAX_NAME_LENGTH + 1] = "Unknown";
+
+        pthread_mutex_lock(&peer_lock);
 
         for (int i = 0; i < peer_count; i++) {
             if (peers[i].id == header.sender_id) {
-                sender_name = peers[i].name;
+                strncpy(sender_name,
+                    peers[i].name,
+                    MAX_NAME_LENGTH);
+                sender_name[MAX_NAME_LENGTH] = '\0';
                 peers[i].last_seen = time(NULL);
                 break;
             }
         }
 
-        pthread_mutex_unlock(&peer_lock);  //no longer print ,sg directly in chat
+        pthread_mutex_unlock(&peer_lock);
 
         chat_handle_message(
             header.sender_id,
-            header.seq_no,
+            chat_seq,
             sender_name,
-            payload
+            message
         );
     }
 }
@@ -329,12 +363,13 @@ void membership_chat(const char *message) {
 
     size_t message_length = strlen(message);
 
-    if (message_length > MAX_PAYLOAD) {
+    /* 4 bytes are reserved for the chat sequence */
+    if (message_length + sizeof(uint32_t) > MAX_PAYLOAD) {
         printf("Message is too long.\n");
         return;
     }
 
-    struct sockaddr_in destinations[MAX_PEERS];
+    ChatDestination destinations[MAX_PEERS];
     int destination_count = 0;
 
     /* Collect active peer addresses */
@@ -343,22 +378,49 @@ void membership_chat(const char *message) {
     for (int i = 0; i < peer_count; i++) {
 
         if (peers[i].active) {
-            destinations[destination_count] = peers[i].address;
+            destinations[destination_count].peer_id =
+                peers[i].id;
+
+            destinations[destination_count].address =
+                peers[i].address;
+
             destination_count++;
         }
     }
 
     pthread_mutex_unlock(&peer_lock);
 
-    /* Reliably send the message to each active peer */
+    /* Send the message separately to each active peer */
     for (int i = 0; i < destination_count; i++) {
+        uint32_t chat_seq =
+            chat_get_next_sequence(destinations[i].peer_id);
+
+        if (chat_seq == 0) {
+            printf("[CHAT] Could not allocate chat sequence.\n");
+            continue;
+        }
+
+        /* Convert sequence to network byte order */
+        uint32_t network_chat_seq = htonl(chat_seq);
+
+        /* Construct payload: [chat sequence][message] */
+        unsigned char payload[MAX_PAYLOAD];
+
+        memcpy(payload, &network_chat_seq, sizeof(uint32_t));
+
+        memcpy(payload + sizeof(uint32_t),
+               message,
+               message_length);
+
+        uint16_t payload_length =
+            (uint16_t)(sizeof(uint32_t) + message_length);
 
         if (reliability_send(
-                &destinations[i],
+                &destinations[i].address,
                 CHAT,
                 0,
-                message,
-                (uint16_t)message_length) < 0) {
+                payload,
+                payload_length) < 0) {
 
             printf("[RELIABILITY] Failed to send message to a peer.\n");
         }

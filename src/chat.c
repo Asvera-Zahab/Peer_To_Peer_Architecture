@@ -28,11 +28,23 @@ typedef struct {
 
 } ChatPeer;
 
+/* Outgoing sequence information for each destination */
+typedef struct {
+    int active;
+    uint32_t peer_id;
+    uint32_t next_seq;
+
+} ChatSendSequence;
+
+static ChatSendSequence send_sequences[MAX_CHAT_PEERS];
 
 static ChatPeer chat_peers[MAX_CHAT_PEERS];
 
 static pthread_mutex_t chat_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t send_seq_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* Allocate a sequence number for each destination peer */
+uint32_t chat_get_next_sequence(uint32_t peer_id);
 
 /* Find an existing sender or create a new record */
 static ChatPeer *get_chat_peer(uint32_t sender_id)
@@ -74,6 +86,12 @@ void chat_init(void)
 
     pthread_mutex_unlock(&chat_lock);
 
+    pthread_mutex_lock(&send_seq_lock);
+
+    memset(send_sequences, 0, sizeof(send_sequences));
+
+    pthread_mutex_unlock(&send_seq_lock);
+    
     //printf("[CHAT] Module initialized.\n");
 }
 
@@ -193,4 +211,51 @@ void chat_handle_message(uint32_t sender_id,
     }
 
     pthread_mutex_unlock(&chat_lock);
+}
+
+uint32_t chat_get_next_sequence(uint32_t peer_id)
+{
+    if (peer_id == 0)
+        return 0;
+
+    pthread_mutex_lock(&send_seq_lock);
+
+    ChatSendSequence *free_slot = NULL;
+
+    for (int i = 0; i < MAX_CHAT_PEERS; i++) {
+
+        if (send_sequences[i].active) {
+
+            if (send_sequences[i].peer_id == peer_id) {
+
+                uint32_t seq = send_sequences[i].next_seq++;
+
+                if (send_sequences[i].next_seq == 0)
+                    send_sequences[i].next_seq = 1;
+
+                pthread_mutex_unlock(&send_seq_lock);
+
+                return seq;
+            }
+        }
+        else if (free_slot == NULL) {
+
+            free_slot = &send_sequences[i];
+        }
+    }
+
+    /* First message to this destination */
+    if (free_slot == NULL) {
+
+        pthread_mutex_unlock(&send_seq_lock);
+        return 0;
+    }
+
+    free_slot->active = 1;
+    free_slot->peer_id = peer_id;
+    free_slot->next_seq = 2;
+
+    pthread_mutex_unlock(&send_seq_lock);
+
+    return 1;
 }
