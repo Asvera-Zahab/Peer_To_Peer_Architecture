@@ -21,7 +21,7 @@
 #define FILE_LIST_REQUEST 1
 #define MAP_SIZE ((MAX_PAYLOAD - 14) * 8)
 
-#define DOWNLOAD_WINDOW_SIZE 2
+#define DOWNLOAD_WINDOW_SIZE 4
 #define CHUNK_REQUEST_TIMEOUT 3
 
 typedef struct {
@@ -35,6 +35,7 @@ typedef struct {
     uint64_t size;
     uint32_t total_chunks;
     char name[MAX_FILENAME + 1];
+    char author[MAX_NAME_LENGTH + 1];
 
     FileSource sources[MAX_PEERS];
     int source_count;
@@ -434,9 +435,13 @@ static void send_stored_file(
     unsigned char payload[MAX_PAYLOAD];
 
     size_t name_length = strlen(file->name);
-    size_t length = 17 + name_length;
+    size_t author_length = strlen(file->author);
 
-    if (name_length == 0 || length > sizeof(payload))
+    size_t length = 18 + name_length + author_length;
+
+    if (name_length == 0 ||
+        author_length == 0 ||
+        length > sizeof(payload))
         return;
 
     put32(payload, file->id);
@@ -445,7 +450,11 @@ static void send_stored_file(
     put32(payload + 12, file->total_chunks);
 
     payload[16] = (unsigned char)name_length;
-    memcpy(payload + 17, file->name, name_length);
+    payload[17] = (unsigned char)author_length;
+
+    memcpy(payload + 18, file->name, name_length);
+    memcpy(payload + 18 + name_length,
+        file->author, author_length);
 
     struct sockaddr_in destination = *peer;
 
@@ -473,9 +482,13 @@ static void send_file_list(const struct sockaddr_in *peer)
         unsigned char payload[MAX_PAYLOAD];
 
         size_t name_length = strlen(file->filename);
-        size_t length = 17 + name_length;
+        size_t author_length = strlen(file->author);
 
-        if (length > sizeof(payload))
+        size_t length = 18 + name_length + author_length;
+
+        if (name_length == 0 ||
+            author_length == 0 ||
+            length > sizeof(payload))
             continue;
 
         put32(payload, file->file_id);
@@ -484,7 +497,11 @@ static void send_file_list(const struct sockaddr_in *peer)
         put32(payload + 12, file->total_chunks);
 
         payload[16] = (unsigned char)name_length;
-        memcpy(payload + 17, file->filename, name_length);
+        payload[17] = (unsigned char)author_length;
+
+        memcpy(payload + 18, file->filename, name_length);
+        memcpy(payload + 18 + name_length,
+            file->author, author_length);
 
         struct sockaddr_in destination = *peer;
 
@@ -676,8 +693,6 @@ static void distribute_file_chunks(const SharedFile *file)
             }
         }
     }
-
-    files_announce_to_all_peers();
 
     printf("[DISTRIBUTION] Chunk assignments sent.\n");
 }
@@ -1062,7 +1077,7 @@ int files_handle_packet(
             return 1;
         }
 
-        if (header.length < 17)
+        if (header.length < 18)
             return -1;
 
         uint32_t file_id = get32(payload);
@@ -1072,10 +1087,14 @@ int files_handle_packet(
             get32(payload + 8);
 
         uint32_t chunks = get32(payload + 12);
+
         uint8_t name_length = payload[16];
+        uint8_t author_length = payload[17];
 
         if (name_length == 0 ||
-            header.length != 17 + name_length ||
+            author_length == 0 ||
+            author_length > MAX_NAME_LENGTH ||
+            header.length != 18 + name_length + author_length ||
             chunks == 0 ||
             chunks > MAX_CHUNKS_PER_FILE) {
 
@@ -1090,13 +1109,19 @@ int files_handle_packet(
         file->size = file_size;
         file->total_chunks = chunks;
 
-        memcpy(file->name, payload + 17, name_length);
+        memcpy(file->name, payload + 18, name_length);
         file->name[name_length] = '\0';
+
+        memcpy(file->author,
+            payload + 18 + name_length,
+            author_length);
+
+        file->author[author_length] = '\0';
 
         add_remote_source(file, sender);
 
-        printf("[FILES] Remote file available: %s (ID: %u)\n",
-               file->name, file->id);
+        printf("[FILES] Remote file available: %s (Author: %s, ID: %u)\n",
+            file->name, file->author, file->id);
 
         return 1;
     }
@@ -1477,7 +1502,31 @@ int files_handle_command(const char *command)
     /* SHARE */
     if (strncmp(command, "/share ", 7) == 0) {
 
-        const char *filepath = command + 7;
+        char filepath[MAX_FILEPATH];
+
+        const char *path = command + 7;
+
+        while (isspace((unsigned char)*path))
+            path++;
+
+        size_t length = strlen(path);
+
+        while (length > 0 &&
+            isspace((unsigned char)path[length - 1]))
+            length--;
+
+        if (length >= 2 && path[0] == '"' && path[length - 1] == '"') {
+            path++;
+            length -= 2;
+        }
+
+        if (length == 0 || length >= sizeof(filepath)) {
+            printf("Usage: /share FILEPATH\n");
+            return 1;
+        }
+
+        memcpy(filepath, path, length);
+        filepath[length] = '\0';
 
         if (*filepath == '\0') {
             printf("Usage: /share FILEPATH\n");
@@ -1486,7 +1535,7 @@ int files_handle_command(const char *command)
 
         uint32_t file_id;
 
-        if (file_catalog_add(filepath, &file_id) != 0) {
+        if (file_catalog_add(filepath, local_username, &file_id) != 0) {
             printf("[FILES] Could not register file.\n");
             return 1;
         }
@@ -1521,6 +1570,9 @@ int files_handle_command(const char *command)
         strncpy(remote->name, file->filename, MAX_FILENAME);
         remote->name[MAX_FILENAME] = '\0';
 
+        strncpy(remote->author, file->author, MAX_NAME_LENGTH);
+        remote->author[MAX_NAME_LENGTH] = '\0';
+
         if (!original_source_enabled(file_id) &&
             original_source_count < MAX_REMOTE_FILES) {
 
@@ -1553,6 +1605,7 @@ int files_handle_command(const char *command)
 
             printf("\nName: %s\n", remote_files[i].name);
             printf("ID: %u\n", remote_files[i].id);
+            printf("Author: %s\n", remote_files[i].author);
             printf("Size: %llu bytes\n",
                    (unsigned long long)remote_files[i].size);
             printf("Chunks: %u\n", remote_files[i].total_chunks);

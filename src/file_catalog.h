@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "membership.h"
 
 #define MAX_FILES 32
 #define MAX_FILENAME 255
@@ -22,6 +23,7 @@ typedef struct {
 typedef struct {
     uint32_t file_id;
     char filename[MAX_FILENAME + 1];
+    char author[MAX_NAME_LENGTH + 1];
     char filepath[MAX_FILEPATH];
 
     uint64_t file_size;
@@ -35,7 +37,11 @@ void file_catalog_init(void);
 void file_catalog_cleanup(void);
 
 /* Register a file and return its generated ID */
-int file_catalog_add(const char* filepath, uint32_t* file_id);
+int file_catalog_add(
+    const char *filepath,
+    const char *author,
+    uint32_t *file_id
+);
 
 /* Display all registered files */
 void file_catalog_show(void);

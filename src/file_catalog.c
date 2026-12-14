@@ -52,9 +52,10 @@ void file_catalog_cleanup(void)
     file_count = 0;
 }
 
-int file_catalog_add(const char* filepath, uint32_t* file_id)
+int file_catalog_add(const char* filepath, const char* author, uint32_t* file_id)
 {
-    if (filepath == NULL || file_id == NULL)
+    if (filepath == NULL || author == NULL ||
+        author[0] == '\0' || file_id == NULL)
         return -1;
 
     if (file_count >= MAX_FILES)
@@ -109,6 +110,9 @@ int file_catalog_add(const char* filepath, uint32_t* file_id)
     strncpy(file->filepath, filepath, MAX_FILEPATH - 1);
     file->filepath[MAX_FILEPATH - 1] = '\0';
 
+    strncpy(file->author, author, MAX_NAME_LENGTH);
+    file->author[MAX_NAME_LENGTH] = '\0';
+
     file->file_id = id;
     file->file_size = size;
     file->total_chunks = (uint32_t)chunk_count;
@@ -148,6 +152,7 @@ void file_catalog_show(void)
     for (int i = 0; i < file_count; i++) {
         printf("\nName: %s\n", files[i].filename);
         printf("ID: %u\n", files[i].file_id);
+        printf("Author: %s\n", files[i].author);
         printf("Size: %" PRIu64 " bytes\n", files[i].file_size);
         printf("Chunks: %u\n", files[i].total_chunks);
     }
