@@ -6,7 +6,7 @@
 #include <netinet/in.h>
 
 /* Initialize file-sharing modules */
-int files_init(uint32_t peer_id);
+int files_init(uint32_t peer_id, const char* username);
 
 /* Handle incoming file-sharing packets */
 int files_handle_packet(

@@ -264,7 +264,7 @@ int main(int argc, char *argv[]) {
     reliability_init(sockfd, my_id);
     chat_init();
 
-    if (files_init(my_id) != 0) {
+    if (files_init(my_id, name) != 0) {
         printf("File-sharing initialization failed.\n");
         close(sockfd);
         return 1;

@@ -1,4 +1,3 @@
-/*file_storage.h */
 #ifndef FILE_STORAGE_H
 #define FILE_STORAGE_H
 
@@ -13,10 +12,10 @@ typedef struct {
     uint32_t chunk_index;
 } StoredChunk;
 
-/* Initialize storage for this peer */
-int file_storage_init(uint32_t peer_id);
+/* Initialize storage using the peer's username. */
+int file_storage_init(const char *username);
 
-/* Save a received chunk */
+/* Save a received chunk. */
 int file_storage_store(
     uint32_t file_id,
     uint32_t chunk_index,
@@ -24,7 +23,7 @@ int file_storage_store(
     size_t length
 );
 
-/* Load a stored chunk */
+/* Load a stored chunk. */
 int file_storage_load(
     uint32_t file_id,
     uint32_t chunk_index,
@@ -33,22 +32,13 @@ int file_storage_load(
     size_t* bytes_read
 );
 
-/* Check whether a chunk exists locally */
-int file_storage_has(
-    uint32_t file_id,
-    uint32_t chunk_index
-);
+/* Check whether a chunk exists locally. */
+int file_storage_has(uint32_t file_id, uint32_t chunk_index);
 
-/* Delete a stored chunk */
-int file_storage_delete(
-    uint32_t file_id,
-    uint32_t chunk_index
-);
+/* Delete a stored chunk. */
+int file_storage_delete(uint32_t file_id, uint32_t chunk_index);
 
-/* List locally stored chunks */
-size_t file_storage_list(
-    StoredChunk* output,
-    size_t capacity
-);
+/* List locally stored chunks. */
+size_t file_storage_list(StoredChunk* output, size_t capacity);
 
 #endif

@@ -1,9 +1,9 @@
-/* file_storage.c */
 #include "file_storage.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <sys/stat.h>
 #include <dirent.h>
 #include <errno.h>
@@ -17,6 +17,35 @@ static int create_directory(const char* path)
         return 0;
 
     return -1;
+}
+
+/* Convert username into a safe directory name. */
+static int make_safe_username(
+    const char *username,
+    char *safe_name,
+    size_t capacity)
+{
+    if (username == NULL || safe_name == NULL ||
+        capacity == 0 || username[0] == '\0')
+        return -1;
+
+    size_t length = strlen(username);
+
+    if (length >= capacity)
+        return -1;
+
+    for (size_t i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)username[i];
+
+        if (isalnum(c) || c == '_' || c == '-')
+            safe_name[i] = (char)c;
+        else
+            safe_name[i] = '_';
+    }
+
+    safe_name[length] = '\0';
+
+    return 0;
 }
 
 static int get_chunk_path(
@@ -37,9 +66,12 @@ static int get_chunk_path(
     return result >= 0 && (size_t)result < capacity ? 0 : -1;
 }
 
-int file_storage_init(uint32_t peer_id)
+int file_storage_init(const char *username)
 {
-    if (peer_id == 0)
+    char safe_name[128];
+
+    if (make_safe_username(
+            username, safe_name, sizeof(safe_name)) != 0)
         return -1;
 
     if (create_directory("shared_files") != 0)
@@ -51,8 +83,8 @@ int file_storage_init(uint32_t peer_id)
     int result = snprintf(
         storage_directory,
         sizeof(storage_directory),
-        "shared_files/chunks/peer_%u",
-        peer_id
+        "shared_files/chunks/%s",
+        safe_name
     );
 
     if (result < 0 || (size_t)result >= sizeof(storage_directory))
@@ -94,7 +126,6 @@ int file_storage_store(
         return -1;
 
     size_t written = fwrite(data, 1, length, fp);
-
     int close_result = fclose(fp);
 
     if (written != length || close_result != 0) {

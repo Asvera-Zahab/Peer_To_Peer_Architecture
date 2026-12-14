@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include <errno.h>
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <time.h>
 #include <sys/stat.h>
 
@@ -62,6 +63,7 @@ static int distribution_position = 0;
 static int distribution_waiting = 0;
 
 static uint32_t local_peer_id;
+static char local_username[MAX_NAME_LENGTH + 1];
 
 static uint32_t original_source_ids[MAX_REMOTE_FILES];
 static int original_source_count = 0;
@@ -270,13 +272,21 @@ static void show_download_progress(void)
     fflush(stdout);
 }
 
-int files_init(uint32_t peer_id)
+int files_init(uint32_t peer_id, const char *username)
 {
+    if (username == NULL || username[0] == '\0' ||
+        strlen(username) > MAX_NAME_LENGTH) {
+        printf("[FILES] Invalid username.\n");
+        return -1;
+    }
+
     local_peer_id = peer_id;
+
+    snprintf(local_username, sizeof(local_username), "%s", username);
 
     file_catalog_init();
 
-    if (file_storage_init(peer_id) != 0) {
+    if (file_storage_init(username) != 0) {
         printf("[FILES] Storage initialization failed.\n");
         file_catalog_cleanup();
         return -1;
@@ -857,20 +867,20 @@ static int start_download(uint32_t file_id)
         return -1;
     }
 
-        /* Create the main downloads directory. */
+    /* Create the main downloads directory. */
     if (mkdir("downloads", 0777) != 0 && errno != EEXIST) {
         printf("[FILES] Could not create downloads directory.\n");
         return -1;
     }
 
-    /* Create a separate directory for this peer. */
+    /* Create a directory using the peer's username. */
     char peer_directory[MAX_FILEPATH];
 
     int result = snprintf(
         peer_directory,
         sizeof(peer_directory),
-        "downloads/peer_%u",
-        local_peer_id
+        "downloads/%s",
+        local_username
     );
 
     if (result < 0 || (size_t)result >= sizeof(peer_directory)) {
@@ -1592,3 +1602,4 @@ void files_tick(void)
         }
     }
 }
+
