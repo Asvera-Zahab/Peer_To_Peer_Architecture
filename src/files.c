@@ -21,6 +21,9 @@
 #define FILE_LIST_REQUEST 1
 #define MAP_SIZE ((MAX_PAYLOAD - 14) * 8)
 
+#define DOWNLOAD_WINDOW_SIZE 2
+#define CHUNK_REQUEST_TIMEOUT 3
+
 typedef struct {
     uint32_t id;
     struct sockaddr_in address;
@@ -42,14 +45,23 @@ static char download_path[MAX_FILEPATH];
 static int remote_count = 0;
 
 static uint32_t downloading = 0;
-static uint32_t next_chunk = 0;
 static uint32_t total_chunks = 0;
 static uint64_t download_size = 0;
+static int next_source_index = 0;
 static FILE *download_output = NULL;
-static time_t request_time = 0;
-static int waiting_for_chunk = 0;
-static int source_cursor = 0;
-static uint32_t attempted_sources = 0;
+
+/* Each active request represents one chunk being downloaded. */
+typedef struct {
+    int active;
+    uint32_t chunk_index;
+    int source_index;
+    time_t request_time;
+} PendingChunk;
+
+static PendingChunk pending_chunks[DOWNLOAD_WINDOW_SIZE];
+
+/* Tracks attempted sources independently for every chunk. */
+static uint32_t attempted_sources[MAX_CHUNKS_PER_FILE];
 
 typedef struct {
     uint32_t file_id;
@@ -141,6 +153,7 @@ static int original_source_enabled(uint32_t file_id)
 static void disable_original_source(uint32_t file_id)
 {
     for (int i = 0; i < original_source_count; i++) {
+
         if (original_source_ids[i] == file_id) {
 
             original_source_ids[i] =
@@ -276,6 +289,7 @@ int files_init(uint32_t peer_id, const char *username)
 {
     if (username == NULL || username[0] == '\0' ||
         strlen(username) > MAX_NAME_LENGTH) {
+
         printf("[FILES] Invalid username.\n");
         return -1;
     }
@@ -639,7 +653,6 @@ static void distribute_file_chunks(const SharedFile *file)
                     local_peer_id
                 );
 
-                /* Tell the other peers about our stored chunk. */
                 announce_chunk(file->file_id, chunk, NULL);
             }
             else {
@@ -669,8 +682,6 @@ static void distribute_file_chunks(const SharedFile *file)
     printf("[DISTRIBUTION] Chunk assignments sent.\n");
 }
 
-
-/* Request the next missing chunk from an available peer. */
 static int request_next_chunk(void)
 {
     RemoteFile *file = find_remote_file(downloading);
@@ -678,54 +689,102 @@ static int request_next_chunk(void)
     if (file == NULL)
         return -1;
 
-    while (next_chunk < total_chunks &&
-           file_storage_has(downloading, next_chunk)) {
+    int pending_count = 0;
+    int requested = 0;
 
-        next_chunk++;
-        attempted_sources = 0;
+    /* Count currently active requests. */
+    for (int i = 0; i < DOWNLOAD_WINDOW_SIZE; i++) {
+        if (pending_chunks[i].active)
+            pending_count++;
     }
 
-    if (next_chunk >= total_chunks)
-        return 1;
+    /* Request chunks until the download window is full. */
+    for (uint32_t chunk = 0;
+         chunk < total_chunks &&
+         pending_count < DOWNLOAD_WINDOW_SIZE;
+         chunk++) {
 
-    if (file->source_count == 0)
-        return -1;
-
-    for (int i = 0; i < file->source_count; i++) {
-
-        int index = (source_cursor + i) % file->source_count;
-
-        FileSource *source = &file->sources[index];
-
-        /* Skip sources already tried for this chunk. */
-        uint32_t source_bit = (1U << index);
-
-        if (attempted_sources & source_bit)
+        /* Skip chunks already stored locally. */
+        if (file_storage_has(downloading, chunk))
             continue;
 
-        /* Skip sources that do not have this chunk. */
-        if (!(source->map[next_chunk / 8] &
-              (1 << (next_chunk % 8)))) {
+        /* Skip chunks that are already being downloaded. */
+        int already_pending = 0;
 
-            continue;
+        for (int i = 0; i < DOWNLOAD_WINDOW_SIZE; i++) {
+            if (pending_chunks[i].active &&
+                pending_chunks[i].chunk_index == chunk) {
+
+                already_pending = 1;
+                break;
+            }
         }
 
-        /* Mark this source as attempted. */
-        attempted_sources |= source_bit;
+        if (already_pending)
+            continue;
 
-        unsigned char payload[8];
+        /* Try sources using round-robin selection. */
+        for (int offset = 0;
+             offset < file->source_count;
+             offset++) {
 
-        put32(payload, downloading);
-        put32(payload + 4, next_chunk);
+            int source_index =
+                (next_source_index + offset) % file->source_count;
 
-        struct sockaddr_in destination = source->address;
+            uint32_t source_bit = (1U << source_index);
 
-        if (reliability_send(
-                &destination,
-                CHUNK_REQUEST,
-                0,
-                payload,
-                sizeof(payload)) >= 0) {
+            /* Do not retry a source already attempted for this chunk. */
+            if (attempted_sources[chunk] & source_bit)
+                continue;
+
+            FileSource *source = &file->sources[source_index];
+
+            /* Check whether this source has the required chunk. */
+            if (!(source->map[chunk / 8] &
+                  (1 << (chunk % 8)))) {
+                continue;
+            }
+
+            /* Find an available download slot. */
+            int slot = -1;
+
+            for (int i = 0; i < DOWNLOAD_WINDOW_SIZE; i++) {
+                if (!pending_chunks[i].active) {
+                    slot = i;
+                    break;
+                }
+            }
+
+            if (slot < 0)
+                break;
+
+            unsigned char payload[8];
+
+            put32(payload, downloading);
+            put32(payload + 4, chunk);
+
+            struct sockaddr_in destination = source->address;
+
+            attempted_sources[chunk] |= source_bit;
+
+            if (reliability_send(
+                    &destination,
+                    CHUNK_REQUEST,
+                    0,
+                    payload,
+                    sizeof(payload)) < 0) {
+
+                printf("[FILES] Could not request chunk %u "
+                       "from source %d.\n",
+                       chunk, source_index);
+
+                continue;
+            }
+
+            pending_chunks[slot].active = 1;
+            pending_chunks[slot].chunk_index = chunk;
+            pending_chunks[slot].source_index = source_index;
+            pending_chunks[slot].request_time = time(NULL);
 
             char source_ip[INET_ADDRSTRLEN];
 
@@ -738,26 +797,36 @@ static int request_next_chunk(void)
 
             printf(
                 "\n[FILES] Requesting chunk %u from %s:%u\n",
-                next_chunk,
+                chunk,
                 source_ip,
                 ntohs(source->address.sin_port)
             );
 
-            source_cursor = (index + 1) % file->source_count;
+            /* Next new chunk starts with the next source. */
+            next_source_index =
+                (source_index + 1) % file->source_count;
 
-            waiting_for_chunk = 1;
-            request_time = time(NULL);
+            pending_count++;
+            requested = 1;
 
-            return 0;
+            break;
         }
     }
 
-    printf(
-        "\n[FILES] All available sources have been tried for chunk %u.\n",
-        next_chunk
-    );
+    show_download_progress();
 
-    return -1;
+    /* All chunks are already available locally. */
+    if (pending_count == 0 && !requested) {
+
+        for (uint32_t i = 0; i < total_chunks; i++) {
+            if (!file_storage_has(downloading, i))
+                return -1;
+        }
+
+        return 1;
+    }
+
+    return 0;
 }
 
 /* Reconstruct the complete file from stored chunks. */
@@ -785,7 +854,8 @@ static int finish_download(void)
             fclose(download_output);
             download_output = NULL;
             downloading = 0;
-            waiting_for_chunk = 0;
+
+            memset(pending_chunks, 0, sizeof(pending_chunks));
 
             return -1;
         }
@@ -802,7 +872,8 @@ static int finish_download(void)
             fclose(download_output);
             download_output = NULL;
             downloading = 0;
-            waiting_for_chunk = 0;
+
+            memset(pending_chunks, 0, sizeof(pending_chunks));
 
             return -1;
         }
@@ -814,7 +885,8 @@ static int finish_download(void)
 
         download_output = NULL;
         downloading = 0;
-        waiting_for_chunk = 0;
+
+        memset(pending_chunks, 0, sizeof(pending_chunks));
 
         return -1;
     }
@@ -825,12 +897,11 @@ static int finish_download(void)
            download_path);
 
     downloading = 0;
-    next_chunk = 0;
     total_chunks = 0;
     download_size = 0;
-    waiting_for_chunk = 0;
-    source_cursor = 0;
-    attempted_sources = 0;
+
+    memset(pending_chunks, 0, sizeof(pending_chunks));
+    memset(attempted_sources, 0, sizeof(attempted_sources));
 
     return 0;
 }
@@ -867,13 +938,11 @@ static int start_download(uint32_t file_id)
         return -1;
     }
 
-    /* Create the main downloads directory. */
     if (mkdir("downloads", 0777) != 0 && errno != EEXIST) {
         printf("[FILES] Could not create downloads directory.\n");
         return -1;
     }
 
-    /* Create a directory using the peer's username. */
     char peer_directory[MAX_FILEPATH];
 
     int result = snprintf(
@@ -893,7 +962,6 @@ static int start_download(uint32_t file_id)
         return -1;
     }
 
-    /* Make the filename safe. */
     char safe_name[MAX_FILENAME + 1];
 
     size_t name_length = strlen(file->name);
@@ -905,7 +973,6 @@ static int start_download(uint32_t file_id)
 
     safe_name[name_length] = '\0';
 
-    /* Construct the complete output path. */
     char path[MAX_FILEPATH];
 
     result = snprintf(
@@ -931,12 +998,11 @@ static int start_download(uint32_t file_id)
     }
 
     downloading = file_id;
-    next_chunk = 0;
     total_chunks = file->total_chunks;
     download_size = file->size;
-    source_cursor = 0;
-    attempted_sources = 0;
-    waiting_for_chunk = 0;
+
+    memset(pending_chunks, 0, sizeof(pending_chunks));
+    memset(attempted_sources, 0, sizeof(attempted_sources));
 
     printf("[FILES] Starting download: %s (%u chunks).\n",
            file->name, total_chunks);
@@ -950,11 +1016,13 @@ static int start_download(uint32_t file_id)
 
     if (result < 0) {
 
-        printf("[FILES] Could not find a source for the first chunk.\n");
+        printf("[FILES] Could not find sources for the required chunks.\n");
 
         fclose(download_output);
         download_output = NULL;
         downloading = 0;
+
+        memset(pending_chunks, 0, sizeof(pending_chunks));
 
         return -1;
     }
@@ -1136,10 +1204,6 @@ int files_handle_packet(
         source->map[chunk_index / 8] |=
             (1 << (chunk_index % 8));
 
-        /*
-         * If this peer originally shared the file,
-         * record the announcing peer as a confirmed replica.
-         */
         if (file_catalog_find(file_id) != NULL) {
 
             uint32_t peer_id = get_peer_id(sender);
@@ -1347,10 +1411,6 @@ int files_handle_packet(
         if (downloading == file_id)
             show_download_progress();
 
-        /*
-         * Announce to ALL peers, including the peer
-         * that sent the chunk. It needs this confirmation.
-         */
         announce_chunk(file_id, chunk_index, NULL);
 
         /* Advance the distribution queue. */
@@ -1368,14 +1428,19 @@ int files_handle_packet(
             }
         }
 
-        /* Advance the active download. */
-        if (downloading == file_id &&
-            waiting_for_chunk &&
-            chunk_index == next_chunk) {
+        /* Advance the active parallel download. */
+        if (downloading == file_id) {
 
-            waiting_for_chunk = 0;
-            next_chunk++;
-            attempted_sources = 0;
+            /* Release the request slot for this completed chunk. */
+            for (int i = 0; i < DOWNLOAD_WINDOW_SIZE; i++) {
+
+                if (pending_chunks[i].active &&
+                    pending_chunks[i].chunk_index == chunk_index) {
+
+                    pending_chunks[i].active = 0;
+                    break;
+                }
+            }
 
             int download_result = request_next_chunk();
 
@@ -1385,15 +1450,16 @@ int files_handle_packet(
 
             } else if (download_result < 0) {
 
-                printf("\n[FILES] Could not find another source "
-                       "for the download.\n");
+                printf("\n[FILES] Download stopped: no available "
+                       "source for a required chunk.\n");
 
                 if (download_output != NULL)
                     fclose(download_output);
 
                 download_output = NULL;
                 downloading = 0;
-                waiting_for_chunk = 0;
+
+                memset(pending_chunks, 0, sizeof(pending_chunks));
             }
         }
 
@@ -1528,7 +1594,9 @@ void files_cleanup(void)
     }
 
     downloading = 0;
-    waiting_for_chunk = 0;
+
+    memset(pending_chunks, 0, sizeof(pending_chunks));
+    memset(attempted_sources, 0, sizeof(attempted_sources));
 
     original_source_count = 0;
     remote_count = 0;
@@ -1539,9 +1607,6 @@ void files_cleanup(void)
 
     local_peer_id = 0;
 
-    attempted_sources = 0;
-    source_cursor = 0;
-    next_chunk = 0;
     total_chunks = 0;
     download_size = 0;
 
@@ -1577,19 +1642,44 @@ void files_announce_to_all_peers(void)
         send_file_list(&peers[i]);
 }
 
+/* Check timeouts independently for every pending chunk. */
 void files_tick(void)
 {
-    if (!downloading || !waiting_for_chunk)
+    if (!downloading)
         return;
 
-    if (difftime(time(NULL), request_time) >= 3) {
+    int timed_out = 0;
 
-        printf("\n[FILES] Chunk %u request timed out. Retrying...\n",
-               next_chunk);
+    for (int i = 0; i < DOWNLOAD_WINDOW_SIZE; i++) {
 
-        waiting_for_chunk = 0;
+        if (!pending_chunks[i].active)
+            continue;
 
-        if (request_next_chunk() < 0) {
+        if (difftime(
+                time(NULL),
+                pending_chunks[i].request_time) >=
+                CHUNK_REQUEST_TIMEOUT) {
+
+            printf(
+                "\n[FILES] Chunk %u request timed out. "
+                "Trying another source...\n",
+                pending_chunks[i].chunk_index
+            );
+
+            pending_chunks[i].active = 0;
+            timed_out = 1;
+        }
+    }
+
+    if (timed_out) {
+
+        int result = request_next_chunk();
+
+        if (result == 1) {
+
+            finish_download();
+
+        } else if (result < 0) {
 
             printf("[FILES] Download stopped: no available source.\n");
 
@@ -1598,8 +1688,8 @@ void files_tick(void)
 
             download_output = NULL;
             downloading = 0;
-            waiting_for_chunk = 0;
+
+            memset(pending_chunks, 0, sizeof(pending_chunks));
         }
     }
 }
-
