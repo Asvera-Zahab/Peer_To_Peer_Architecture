@@ -142,7 +142,7 @@ int file_transfer_accept_fragment(
     if (data_length == 0 || data_length > FRAGMENT_DATA_SIZE)
         return -1;
 
-    if (payload_length != FRAGMENT_HEADER_SIZE + data_length)
+    if (payload_length != (size_t)FRAGMENT_HEADER_SIZE + (size_t)data_length)
         return -1;
 
     /* Every non-final fragment must contain 1200 bytes */

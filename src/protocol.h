@@ -21,6 +21,7 @@
 #define CHUNK_REQUEST 10
 #define CHUNK_DATA 11
 #define PEER_ANNOUNCE 12
+#define CHUNK_ASSIGN 13
 
 typedef struct
 {

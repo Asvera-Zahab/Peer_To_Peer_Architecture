@@ -18,6 +18,10 @@ int files_handle_packet(
 /* Handle file-sharing commands */
 int files_handle_command(const char *command);
 
+void files_announce_to_peer(const struct sockaddr_in *peer);
+void files_announce_to_all_peers(void);
+void files_tick(void);
+
 /* Clean up file-sharing modules */
 void files_cleanup(void);
 

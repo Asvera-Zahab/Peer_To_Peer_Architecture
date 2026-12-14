@@ -427,3 +427,48 @@ void membership_chat(const char *message) {
     }
 }
 
+int membership_copy_active_peers(
+    struct sockaddr_in *output,
+    int capacity
+)
+{
+    if (output == NULL || capacity <= 0)
+        return 0;
+
+    int count = 0;
+
+    pthread_mutex_lock(&peer_lock);
+
+    for (int i = 0; i < peer_count && count < capacity; i++) {
+        if (peers[i].active) {
+            output[count] = peers[i].address;
+            count++;
+        }
+    }
+
+    pthread_mutex_unlock(&peer_lock);
+
+    return count;
+}
+
+/* Helper function to copy peer's complete information */
+int membership_copy_active_peer_info(Peer *output, int capacity)
+{
+    if (output == NULL || capacity <= 0)
+        return 0;
+
+    int count = 0;
+
+    pthread_mutex_lock(&peer_lock);
+
+    for (int i = 0; i < peer_count && count < capacity; i++) {
+        if (peers[i].active) {
+            output[count] = peers[i];
+            count++;
+        }
+    }
+
+    pthread_mutex_unlock(&peer_lock);
+
+    return count;
+}

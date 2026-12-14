@@ -2,6 +2,7 @@
 #include "membership.h"
 #include "reliability.h"
 #include "chat.h"
+#include "files.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,6 +48,9 @@ void send_join_request(const char *ip, const char *port_text, const char *name)
     }
 
     send_packet(sockfd, &bootstrap, JOIN, my_id, (char *)name);
+
+    // /* Request the bootstrap peer's available files. */
+    // files_announce_to_peer(&bootstrap);
 
     printf("[JOINING] Request sent to %s:%d\n", ip, port);
 }
@@ -100,48 +104,92 @@ void show_help(const char *name, uint32_t id, int port) {
 
     printf("\n\n============== COMMANDS ==============\n");
 
-    printf("/help        - Show peer information and commands\n");
-    printf("/peers       - Show active peers\n");
-    printf("/join IP PORT - Join through an existing peer\n");
-    printf("/quit        - Leave the group\n");
+    printf("/help            - Show peer information and commands\n");
+    printf("/peers           - Show active peers\n");
+    printf("/join IP PORT    - Join through an existing peer\n");
+    printf("/share FILEPATH  - Share a file\n");
+    printf("/files           - Show available files\n");
+    printf("/download ID     - Download a file\n");  
+    printf("/quit            - Leave the group\n");
     printf("======================================\n");
 
     printf("You can also type a message to chat.\n\n");
 }
 
-void *receiver_thread(void *arg) {
+int is_file_packet(uint8_t type)
+{
+    return type == FILE_LIST ||
+           type == CHUNK_MAP ||
+           type == CHUNK_ANNOUNCE ||
+           type == CHUNK_REQUEST ||
+           type == CHUNK_DATA ||
+           type == CHUNK_ASSIGN;
+}
+
+void *receiver_thread(void *arg)
+{
+    (void)arg;
+
     unsigned char buffer[MAX_PACKET_SIZE];
     struct sockaddr_in sender;
     socklen_t sender_length;
 
     while (running) {
+
         sender_length = sizeof(sender);
 
         int length = recvfrom(sockfd, buffer, sizeof(buffer), 0,
                               (struct sockaddr *)&sender,
                               &sender_length);
 
-        if (length > 0) {
-            PacketHeader header;
-            if (!validate_packet(buffer, length, &header))
-                continue;
+        if (length <= 0)
+            continue;
 
-            /* Handle acknowledgements */
-            if (header.type == ACK) {
-                reliability_handle_ack(&header, &sender);
+        PacketHeader header;
+
+        if (!validate_packet(buffer, length, &header))
+            continue;
+
+        /* Handle acknowledgements */
+        if (header.type == ACK) {
+
+            reliability_handle_ack(&header, &sender);
+        }
+
+        /* Handle chat packets */
+        else if (header.type == CHAT) {
+
+            if (reliability_handle_data(&header, &sender)) {
+
+                membership_handle_packet(
+                    buffer, length, &sender
+                );
             }
+        }
 
-            /* Handle reliable chat packets */
-            else if (header.type == CHAT) {
+        /* Handle file-sharing packets */
+        else if (is_file_packet(header.type)) {
 
-                if (reliability_handle_data(&header, &sender)) {
-                    membership_handle_packet(buffer, length, &sender);
-                }
+            if (reliability_handle_data(&header, &sender)) {
+
+                files_handle_packet(
+                    buffer, (size_t)length, &sender
+                );
             }
+        }
 
-            /* Handle normal membership packets */
-            else {
-                membership_handle_packet(buffer, length, &sender);
+        /* Handle membership packets */
+        else {
+
+            membership_handle_packet(
+                buffer, length, &sender
+            );
+        
+        if (header.type == JOIN ||
+            header.type == PEER_ANNOUNCE ||
+            header.type == PEER_LIST) {
+
+            files_announce_to_peer(&sender);
             }
         }
     }
@@ -150,12 +198,14 @@ void *receiver_thread(void *arg) {
 }
 
 void *heartbeat_thread(void *arg) {
+    (void)arg;
     int counter = 0;
     while (running) {
         usleep(100000);  // 100 ms
         if (!running)
             break;
         reliability_check_timeouts();
+        files_tick();
         counter++;
         if (counter >= 20) {
             membership_send_heartbeat();
@@ -214,6 +264,12 @@ int main(int argc, char *argv[]) {
     reliability_init(sockfd, my_id);
     chat_init();
 
+    if (files_init(my_id) != 0) {
+        printf("File-sharing initialization failed.\n");
+        close(sockfd);
+        return 1;
+    }
+
     printf("\nPeer started successfully!\n");
     printf("Name: %s\n", name);
     printf("ID: %u\n", my_id);
@@ -264,6 +320,10 @@ int main(int argc, char *argv[]) {
             break;
         }
 
+        else if (files_handle_command(input)) {
+            /* File-sharing command was handled */
+        }
+        
         else if (strlen(input) > 0) {
             membership_chat(input);
         }
@@ -275,6 +335,8 @@ int main(int argc, char *argv[]) {
 
     pthread_join(receiver, NULL);
     pthread_join(heartbeat, NULL);
+
+    files_cleanup();
 
     printf("\nPeer shutting down.\n");
 

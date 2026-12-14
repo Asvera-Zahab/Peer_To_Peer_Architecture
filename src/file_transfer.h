@@ -4,11 +4,11 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define TRANSFER_CHUNK_SIZE 4096
+#define TRANSFER_CHUNK_SIZE 16384
 #define FRAGMENT_DATA_SIZE 1200
 #define FRAGMENT_HEADER_SIZE 16
 
-#define MAX_FRAGMENTS 4
+#define MAX_FRAGMENTS 14
 #define MAX_ACTIVE_REASSEMBLIES 16
 
 /* Initialize transfer state */

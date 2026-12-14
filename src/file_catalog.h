@@ -9,7 +9,7 @@
 #define MAX_FILENAME 255
 #define MAX_FILEPATH 1024
 
-#define CHUNK_SIZE 4096
+#define CHUNK_SIZE 16384
 #define MAX_CHUNKS_PER_FILE 100000
 #define MAX_REPLICAS 2
 
@@ -66,4 +66,7 @@ int file_catalog_read_chunk(
     size_t* bytes_read
 );
 
-#endif#pragma once
+size_t file_catalog_count(void);
+const SharedFile *file_catalog_at(size_t index);
+
+#endif

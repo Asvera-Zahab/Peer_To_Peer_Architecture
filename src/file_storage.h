@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define STORAGE_CHUNK_SIZE 4096
+#define STORAGE_CHUNK_SIZE 16384
 #define STORAGE_PATH_SIZE 1024
 
 typedef struct {
@@ -51,4 +51,4 @@ size_t file_storage_list(
     size_t capacity
 );
 
-#endif#pragma once
+#endif

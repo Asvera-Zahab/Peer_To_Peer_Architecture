@@ -19,7 +19,7 @@ static uint32_t generate_file_id(const char* filepath)
         return 0;
 
     uint32_t hash = 2166136261u;
-    unsigned char buffer[4096];
+    unsigned char buffer[CHUNK_SIZE];
 
     size_t bytes;
 
@@ -264,4 +264,17 @@ int file_catalog_read_chunk(
     *bytes_read = count;
 
     return 0;
+}
+
+size_t file_catalog_count(void)
+{
+    return file_count;
+}
+
+const SharedFile *file_catalog_at(size_t index)
+{
+    if (index >= (size_t)file_count)
+        return NULL;
+
+    return &files[index];
 }
