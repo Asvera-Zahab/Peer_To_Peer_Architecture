@@ -9,7 +9,7 @@
 #define FRAGMENT_HEADER_SIZE 16
 
 #define MAX_FRAGMENTS 14
-#define MAX_ACTIVE_REASSEMBLIES 16
+#define MAX_ACTIVE_REASSEMBLIES 64
 
 /* Initialize transfer state */
 void file_transfer_init(void);

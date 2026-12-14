@@ -2,6 +2,7 @@
 
 #include <string.h>
 #include <arpa/inet.h>
+#include <time.h>
 
 typedef struct {
     int active;
@@ -16,7 +17,7 @@ typedef struct {
     unsigned char received[MAX_FRAGMENTS];
 
     unsigned char data[TRANSFER_CHUNK_SIZE];
-
+    long long last_update_ms;
 } ChunkAssembly;
 
 static ChunkAssembly assemblies[MAX_ACTIVE_REASSEMBLIES];
@@ -173,19 +174,30 @@ int file_transfer_accept_fragment(
     }
 
     /* Create an assembly record if this is a new chunk */
-    if (assembly == NULL) {
+        if (assembly == NULL) {
 
-        if (free_slot == NULL)
-            return -1;
+        if (free_slot == NULL) {
+            /* Evict the stalest partial chunk instead of failing forever. */
+            free_slot = &assemblies[0];
+            for (int i = 1; i < MAX_ACTIVE_REASSEMBLIES; i++)
+                if (assemblies[i].last_update_ms < free_slot->last_update_ms)
+                    free_slot = &assemblies[i];
+        }
 
         assembly = free_slot;
-
         memset(assembly, 0, sizeof(ChunkAssembly));
 
         assembly->active = 1;
         assembly->file_id = received_file_id;
         assembly->chunk_index = received_chunk_index;
         assembly->total_fragments = total;
+    }
+
+    {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        assembly->last_update_ms =
+            (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
     }
 
     if (assembly->total_fragments != total)

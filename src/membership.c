@@ -472,3 +472,27 @@ int membership_copy_active_peer_info(Peer *output, int capacity)
 
     return count;
 }
+
+void membership_touch(uint32_t sender_id)
+{
+    if (sender_id == 0 || sender_id == my_id)
+        return;
+
+    pthread_mutex_lock(&peer_lock);
+
+    for (int i = 0; i < peer_count; i++) {
+        if (peers[i].id == sender_id) {
+            if (!peers[i].left) {
+                peers[i].last_seen = time(NULL);
+
+                if (!peers[i].active) {
+                    peers[i].active = 1;
+                    printf("  [ONLINE] %s reconnected\n", peers[i].name);
+                }
+            }
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&peer_lock);
+}

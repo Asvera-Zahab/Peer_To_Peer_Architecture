@@ -5,9 +5,9 @@
 #include <stdint.h>
 #include <netinet/in.h>
 
-#define MAX_PENDING_PACKETS 256
+#define MAX_PENDING_PACKETS 2048
 #define MAX_TRACKED_PEERS 64
-#define MAX_RECENT_SEQUENCES 128
+#define MAX_RECENT_SEQUENCES 512
 
 #define MAX_RETRIES 5
 #define RETRANSMISSION_TIMEOUT_MS 500

@@ -16,6 +16,7 @@ typedef struct {
     struct sockaddr_in address;
     time_t last_seen;
     int active;
+    int left;
 } Peer;
 
 void membership_init(int socket_fd, uint32_t id,
@@ -34,4 +35,6 @@ int membership_copy_active_peers(
     int capacity
 );
 int membership_copy_active_peer_info(Peer *output, int capacity);
+
+void membership_touch(uint32_t sender_id);
 #endif

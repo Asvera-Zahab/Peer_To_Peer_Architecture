@@ -150,6 +150,8 @@ void *receiver_thread(void *arg)
         if (!validate_packet(buffer, length, &header))
             continue;
 
+        membership_touch(header.sender_id);
+        
         /* Handle acknowledgements */
         if (header.type == ACK) {
 
@@ -259,6 +261,10 @@ int main(int argc, char *argv[]) {
         close(sockfd);
         return 1;
     }
+
+    int bufsize = 4 * 1024 * 1024;
+    setsockopt(sockfd, SOL_SOCKET, SO_RCVBUF, &bufsize, sizeof(bufsize));
+    setsockopt(sockfd, SOL_SOCKET, SO_SNDBUF, &bufsize, sizeof(bufsize));
 
     membership_init(sockfd, my_id, name, port);
     reliability_init(sockfd, my_id);
