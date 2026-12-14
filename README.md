@@ -47,24 +47,30 @@ Each UDP application packet contains a 20-byte header and a payload of up to 145
 | Payload Length | 2 bytes |
 | Checksum | 2 bytes |
 
-The protocol uses an additive checksum.
+-> The protocol uses an additive checksum.
 
 ### Packet Types
 
-| Type | Purpose |
-|---|---|
-| JOIN | Peer joining |
-| PEER_LIST | Exchange peer information |
-| LEAVE | Peer departure |
-| HEARTBEAT | Check peer availability |
-| CHAT | Chat messages |
-| ACK | Acknowledgements |
-| FILE_LIST | Shared-file information |
-| CHUNK_MAP | Available chunk information |
-| CHUNK_ANNOUNCE | Announce stored chunks |
-| CHUNK_REQUEST | Request a chunk |
-| CHUNK_DATA | Transfer chunk data |
-| PEER_ANNOUNCE | Announce peer information |
+The application-layer protocol defines 13 packet types. Each packet is identified by a unique numeric type value in the packet header.
+
+| Message Type | Value | Description |
+|---|---:|---|
+| `JOIN` | 1 | Requests to join an existing peer group. |
+| `PEER_LIST` | 2 | Exchanges information about known peers. |
+| `LEAVE` | 3 | Notifies other peers when a participant leaves the group. |
+| `HEARTBEAT` | 4 | Periodically checks peer availability and detects inactive peers. |
+| `CHAT` | 5 | Carries group chat messages between peers. |
+| `ACK` | 6 | Acknowledges received packets to support reliable delivery. |
+| `FILE_LIST` | 7 | Exchanges metadata about shared files, including file names, IDs, sizes, and authors. |
+| `CHUNK_MAP` | 8 | Communicates information about the chunks available at a peer. |
+| `CHUNK_ANNOUNCE` | 9 | Announces newly stored chunks to other peers. |
+| `CHUNK_REQUEST` | 10 | Requests a specific chunk of a shared file. |
+| `CHUNK_DATA` | 11 | Transfers the requested file chunk to another peer. |
+| `PEER_ANNOUNCE` | 12 | Announces peer information to other participants. |
+| `CHUNK_ASSIGN` | 13 | Assigns file chunks to participating peers for distributed storage and replication. |
+
+These message types collectively support peer discovery, membership management, group communication, reliable packet delivery, and distributed file sharing.
+
 
 ## 3. Requirements
 
@@ -79,7 +85,7 @@ Open a terminal in the project root directory and compile using:
 
 ```bash
 gcc src/main.c src/protocol.c src/membership.c src/reliability.c src/chat.c \
-src/files.c src/files_helper.c src/file_catalog.c src/file_storage.c \
+src/files.c src/file_catalog.c src/file_storage.c \
 src/file_transfer.c -o peer -pthread -Wall -Wextra
 ```
 
