@@ -53,6 +53,7 @@ typedef struct {
     unsigned char map[BITMAP_BYTES];
     int timeouts;
     long long blocked_until_ms;
+    uint32_t chunks_received;  
 } FileSource;
 
 typedef struct {
@@ -1043,6 +1044,45 @@ static void release_pending(uint32_t chunk)
     }
 }
 
+/* Print how many chunks each peer delivered during this download. */
+static void print_source_report(RemoteFile *f)
+{
+    Peer peers[MAX_PEERS];
+    int n = membership_copy_active_peer_info(peers, MAX_PEERS);
+    int contributors = 0;
+    uint32_t total = 0;
+
+    printf("\n===== DOWNLOAD SOURCES: %s =====\n", f->name);
+
+    for (int s = 0; s < f->source_count; s++) {
+        FileSource *src = &f->sources[s];
+
+        if (src->chunks_received == 0)
+            continue;
+
+        const char *name = "(offline now)";
+        char ip[INET_ADDRSTRLEN];
+
+        for (int i = 0; i < n; i++)
+            if (same_addr(&peers[i].address, &src->address))
+                name = peers[i].name;
+
+        inet_ntop(AF_INET, &src->address.sin_addr, ip, sizeof(ip));
+
+        printf("  %-14s %s:%u -> %u chunks (%u%%)\n",
+               name, ip, ntohs(src->address.sin_port),
+               src->chunks_received,
+               f->total_chunks ? src->chunks_received * 100 / f->total_chunks : 0);
+
+        contributors++;
+        total += src->chunks_received;
+    }
+
+    printf("  Distinct source peers: %d | chunks fetched from peers: %u of %u\n",
+           contributors, total, f->total_chunks);
+    printf("=====================================\n");
+}
+
 /* Reconstruct the file from stored chunks (called from files_tick). */
 static void finish_download(void)
 {
@@ -1086,6 +1126,12 @@ static void finish_download(void)
 
     printf("\r\033[2K[SUCCESS] Download complete! Saved to: %s\n",
         download_path);
+
+    {
+        RemoteFile *rf = find_remote_file(downloading);
+        if (rf != NULL)
+            print_source_report(rf);
+    }
 
     reset_download_state();
 }
@@ -1167,6 +1213,8 @@ static int start_download(uint32_t file_id)
     }
 
     reset_download_state();
+    for (int s = 0; s < file->source_count; s++)
+        file->sources[s].chunks_received = 0;
 
     downloading = file_id;
     total_chunks = file->total_chunks;
@@ -1584,8 +1632,10 @@ static int handle_packet_locked(const unsigned char* packet,
 
         FileSource* src = get_source(file, sender, 0);
 
-        if (src != NULL)
+        if (src != NULL){
             src->timeouts = 0;
+            src->chunks_received++;
+        }
 
         if (downloading == file_id && !download_ready) {
             release_pending(chunk_index);
