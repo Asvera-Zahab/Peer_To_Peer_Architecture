@@ -114,7 +114,9 @@ Example with five peers on one machine, each in its own terminal:
 
 Wait a few seconds, then type `/peers` in any terminal. Every peer should list all the others.
 
-Anything you type that is not one of the specific commands is sent as a chat message to the whole group.
+- Anything you type that is not one of the specific commands is sent as a chat message to the whole group.
+- Names should be unique; chunk folders and `/msg` rely on them.
+- All peers must run the same build.
 
 ---
 
@@ -265,8 +267,6 @@ On Wi-Fi, a smaller `DOWNLOAD_WINDOW_SIZE` (for example 4) and a larger `MAX_RET
 - **No rebalancing on join.** New peers add copies; existing peers keep theirs.
 - **No file integrity check.** The protocol relies on packet-level checksums during transmission and does not verify end-to-end file integrity after reassembly.
 - **No congestion control** (allowed by the assignment) and no encryption.
-- **Ctrl+C** may not exit a peer until Enter is pressed; use `/quit` for a clean exit.
-- Names should be unique; chunk folders and `/msg` rely on them.
-- All peers must run the same build.
+- **Abrupt termination(Ctrl+C)** Pressing Ctrl+C may not exit a peer until Enter is pressed, and other peers will take up to the 6-second heartbeat timeout to detect the disconnect; use /quit for an immediate, graceful exit.
 
 ---
