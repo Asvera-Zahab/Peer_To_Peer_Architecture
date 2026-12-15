@@ -104,15 +104,15 @@ void show_help(const char* name, uint32_t id, int port) {
 
     printf("\n\n============== COMMANDS ==============\n");
 
-    printf("/help            - Show peer information and commands\n");
-    printf("/peers           - Show active peers\n");
-    printf("/join IP PORT    - Join through an existing peer\n");
-    printf("/msg NAME MSG    - Send a private message\n");
-    printf("/share FILEPATH  - Share a file\n");
-    printf("/files           - Show available files\n");
-    printf("/chunk ID        - Show chunk summary of file\n");
-    printf("/download ID     - Download a file\n");
-    printf("/quit            - Leave the group\n");
+    printf("/help             - Show peer information and commands\n");
+    printf("/peers            - Show active peers\n");
+    printf("/join IP PORT     - Join through an existing peer\n");
+    printf("/msg NAME/ID MSG  - Send a private message\n");
+    printf("/share FILEPATH   - Share a file\n");
+    printf("/files            - Show available files\n");
+    printf("/chunk ID         - Show chunk summary of file\n");
+    printf("/download ID      - Download a file\n");
+    printf("/quit             - Leave the group\n");
     printf("======================================\n");
 
     printf("You can also type a message to chat.\n\n");
