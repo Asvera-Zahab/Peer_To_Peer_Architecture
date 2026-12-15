@@ -457,7 +457,7 @@ void membership_private_chat(const char *target,
     if ((is_id && id == my_id) ||
         (!is_id && strcmp(target, my_name) == 0)) {
 
-        printf("[PRIVATE CHAT] You cannot send a private message to yourself.\n");
+        printf("[PRIVATE] You cannot send a private message to yourself.\n");
         return;
     }
     /* Find the selected active peer */
