@@ -165,6 +165,8 @@ void membership_handle_packet(unsigned char *packet, int length,
                 address.sin_family = AF_INET;
                 address.sin_port = htons(port);
                 inet_pton(AF_INET, ip, &address.sin_addr);
+                if (id == header.sender_id)
+                    address.sin_addr = source->sin_addr;
 
                 add_peer(id, name, address);
             }
@@ -197,6 +199,8 @@ void membership_handle_packet(unsigned char *packet, int length,
             address.sin_family = AF_INET;
             address.sin_port = htons(port);
             inet_pton(AF_INET, ip, &address.sin_addr);
+            if (id == header.sender_id)
+                address.sin_addr = source->sin_addr;
 
             add_peer(id, name, address);
         }
