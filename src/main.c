@@ -28,7 +28,7 @@ void handle_signal(int signal_number) {
     running = 0;
 }
 
-void send_join_request(const char *ip, const char *port_text, const char *name) 
+void send_join_request(const char* ip, const char* port_text, const char* name)
 {
     int port = atoi(port_text);
 
@@ -37,7 +37,7 @@ void send_join_request(const char *ip, const char *port_text, const char *name)
         return;
     }
 
-    struct sockaddr_in bootstrap = {0};
+    struct sockaddr_in bootstrap = { 0 };
 
     bootstrap.sin_family = AF_INET;
     bootstrap.sin_port = htons(port);
@@ -47,7 +47,7 @@ void send_join_request(const char *ip, const char *port_text, const char *name)
         return;
     }
 
-    send_packet(sockfd, &bootstrap, JOIN, my_id, (char *)name);
+    send_packet(sockfd, &bootstrap, JOIN, my_id, (char*)name);
 
     // /* Request the bootstrap peer's available files. */
     // files_announce_to_peer(&bootstrap);
@@ -55,7 +55,7 @@ void send_join_request(const char *ip, const char *port_text, const char *name)
     printf("[JOINING] Request sent to %s:%d\n", ip, port);
 }
 
-void show_help(const char *name, uint32_t id, int port) {
+void show_help(const char* name, uint32_t id, int port) {
 
     printf("\n========== PEER INFORMATION ==========\n");
 
@@ -65,8 +65,8 @@ void show_help(const char *name, uint32_t id, int port) {
 
     printf("IP Address(es): ");
 
-    struct ifaddrs *interfaces;
-    struct ifaddrs *current;
+    struct ifaddrs* interfaces;
+    struct ifaddrs* current;
 
     if (getifaddrs(&interfaces) == -1) {
         printf("Unable to retrieve IP address.\n");
@@ -84,8 +84,8 @@ void show_help(const char *name, uint32_t id, int port) {
                 (current->ifa_flags & IFF_UP) &&
                 !(current->ifa_flags & IFF_LOOPBACK)) {
 
-                struct sockaddr_in *address =
-                    (struct sockaddr_in *)current->ifa_addr;
+                struct sockaddr_in* address =
+                    (struct sockaddr_in*)current->ifa_addr;
 
                 char ip[INET_ADDRSTRLEN];
 
@@ -109,7 +109,8 @@ void show_help(const char *name, uint32_t id, int port) {
     printf("/join IP PORT    - Join through an existing peer\n");
     printf("/share FILEPATH  - Share a file\n");
     printf("/files           - Show available files\n");
-    printf("/download ID     - Download a file\n");  
+    printf("/chunk ID        - Show chunk summary of file\n");
+    printf("/download ID     - Download a file\n");
     printf("/quit            - Leave the group\n");
     printf("======================================\n");
 
@@ -119,14 +120,14 @@ void show_help(const char *name, uint32_t id, int port) {
 int is_file_packet(uint8_t type)
 {
     return type == FILE_LIST ||
-           type == CHUNK_MAP ||
-           type == CHUNK_ANNOUNCE ||
-           type == CHUNK_REQUEST ||
-           type == CHUNK_DATA ||
-           type == CHUNK_ASSIGN;
+        type == CHUNK_MAP ||
+        type == CHUNK_ANNOUNCE ||
+        type == CHUNK_REQUEST ||
+        type == CHUNK_DATA ||
+        type == CHUNK_ASSIGN;
 }
 
-void *receiver_thread(void *arg)
+void* receiver_thread(void* arg)
 {
     (void)arg;
 
@@ -139,8 +140,8 @@ void *receiver_thread(void *arg)
         sender_length = sizeof(sender);
 
         int length = recvfrom(sockfd, buffer, sizeof(buffer), 0,
-                              (struct sockaddr *)&sender,
-                              &sender_length);
+            (struct sockaddr*)&sender,
+            &sender_length);
 
         if (length <= 0)
             continue;
@@ -151,7 +152,7 @@ void *receiver_thread(void *arg)
             continue;
 
         membership_touch(header.sender_id);
-        
+
         /* Handle acknowledgements */
         if (header.type == ACK) {
 
@@ -186,12 +187,12 @@ void *receiver_thread(void *arg)
             membership_handle_packet(
                 buffer, length, &sender
             );
-        
-        if (header.type == JOIN ||
-            header.type == PEER_ANNOUNCE ||
-            header.type == PEER_LIST) {
 
-            files_announce_to_peer(&sender);
+            if (header.type == JOIN ||
+                header.type == PEER_ANNOUNCE ||
+                header.type == PEER_LIST) {
+
+                files_announce_to_peer(&sender);
             }
         }
     }
@@ -199,7 +200,7 @@ void *receiver_thread(void *arg)
     return NULL;
 }
 
-void *heartbeat_thread(void *arg) {
+void* heartbeat_thread(void* arg) {
     (void)arg;
     int counter = 0;
     while (running) {
@@ -218,13 +219,13 @@ void *heartbeat_thread(void *arg) {
     return NULL;
 }
 
-int main(int argc, char *argv[]) {
+int main(int argc, char* argv[]) {
     if (argc != 3 && argc != 5) {
         printf("Usage: ./peer <name> <port> [bootstrap_ip bootstrap_port]\n");
         return 1;
     }
 
-    char *name = argv[1];
+    char* name = argv[1];
     int port = atoi(argv[2]);
 
     if (port < 1 || port > 65535 || strlen(name) > MAX_NAME_LENGTH) {
@@ -245,18 +246,18 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    struct timeval timeout = {1, 0};
+    struct timeval timeout = { 1, 0 };
     setsockopt(sockfd, SOL_SOCKET, SO_RCVTIMEO,
-               &timeout, sizeof(timeout));
+        &timeout, sizeof(timeout));
 
-    struct sockaddr_in local_address = {0};
+    struct sockaddr_in local_address = { 0 };
 
     local_address.sin_family = AF_INET;
     local_address.sin_addr.s_addr = INADDR_ANY;
     local_address.sin_port = htons(port);
 
-    if (bind(sockfd, (struct sockaddr *)&local_address,
-             sizeof(local_address)) < 0) {
+    if (bind(sockfd, (struct sockaddr*)&local_address,
+        sizeof(local_address)) < 0) {
         perror("Bind failed");
         close(sockfd);
         return 1;
@@ -329,7 +330,7 @@ int main(int argc, char *argv[]) {
         else if (files_handle_command(input)) {
             /* File-sharing command was handled */
         }
-        
+
         else if (strlen(input) > 0) {
             membership_chat(input);
         }
