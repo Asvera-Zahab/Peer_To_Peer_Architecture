@@ -30,6 +30,7 @@ void membership_check_timeouts(void);
 void membership_leave(void);
 void membership_show(void);
 void membership_chat(const char *message);
+void membership_private_chat(const char *target, const char *message);
 int membership_copy_active_peers(
     struct sockaddr_in *output,
     int capacity

@@ -427,6 +427,101 @@ void membership_chat(const char *message) {
     }
 }
 
+/* Send a private message to one selected peer */
+void membership_private_chat(const char *target,
+                             const char *message)
+{
+    if (target == NULL || message == NULL ||
+        strlen(message) == 0)
+        return;
+
+    size_t message_length = strlen(message);
+
+    /* 4 bytes are reserved for the chat sequence */
+    if (message_length + sizeof(uint32_t) > MAX_PAYLOAD) {
+        printf("Message is too long.\n");
+        return;
+    }
+
+    Peer destination;
+    int found = 0;
+
+    /* Check whether the target is a peer ID */
+    char *end;
+    unsigned long id = strtoul(target, &end, 10);
+
+    int is_id = (*target != '\0' && *end == '\0' &&
+                 id > 0 && id <= 0xFFFFFFFFUL);
+
+    /* Prevent sending a private message to yourself */
+    if ((is_id && id == my_id) ||
+        (!is_id && strcmp(target, my_name) == 0)) {
+
+        printf("[PRIVATE CHAT] You cannot send a private message to yourself.\n");
+        return;
+    }
+    /* Find the selected active peer */
+    pthread_mutex_lock(&peer_lock);
+
+    for (int i = 0; i < peer_count; i++) {
+
+        if (!peers[i].active)
+            continue;
+
+        if ((is_id && peers[i].id == (uint32_t)id) ||
+            (!is_id && strcmp(peers[i].name, target) == 0)) {
+
+            destination = peers[i];
+            found = 1;
+            break;
+        }
+    }
+
+    pthread_mutex_unlock(&peer_lock);
+
+    if (!found) {
+        printf("[PRIVATE] Peer '%s' not found or offline.\n",
+               target);
+        return;
+    }
+
+    /* Allocate a sequence number for this destination */
+    uint32_t chat_seq =
+        chat_get_next_sequence(destination.id);
+
+    if (chat_seq == 0) {
+        printf("[PRIVATE] Could not allocate chat sequence.\n");
+        return;
+    }
+
+    /* Convert sequence to network byte order */
+    uint32_t network_chat_seq = htonl(chat_seq);
+
+    /* Construct payload: [chat sequence][message] */
+    unsigned char payload[MAX_PAYLOAD];
+
+    memcpy(payload, &network_chat_seq, sizeof(uint32_t));
+
+    memcpy(payload + sizeof(uint32_t),
+           message,
+           message_length);
+
+    uint16_t payload_length =
+        (uint16_t)(sizeof(uint32_t) + message_length);
+
+    /* Send only to the selected peer */
+    if (reliability_send(
+            &destination.address,
+            CHAT,
+            0,
+            payload,
+            payload_length) < 0) {
+
+        printf("[PRIVATE] Failed to send message to %s.\n",
+               destination.name);
+    }
+}
+
 int membership_copy_active_peers(
     struct sockaddr_in *output,
     int capacity

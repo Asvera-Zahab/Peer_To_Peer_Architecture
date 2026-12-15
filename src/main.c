@@ -107,6 +107,7 @@ void show_help(const char* name, uint32_t id, int port) {
     printf("/help            - Show peer information and commands\n");
     printf("/peers           - Show active peers\n");
     printf("/join IP PORT    - Join through an existing peer\n");
+    printf("/msg NAME MSG    - Send a private message\n");
     printf("/share FILEPATH  - Share a file\n");
     printf("/files           - Show available files\n");
     printf("/chunk ID        - Show chunk summary of file\n");
@@ -319,6 +320,40 @@ int main(int argc, char* argv[]) {
             }
             else {
                 send_join_request(ip, port, name);
+            }
+        }
+
+        else if (strncmp(input, "/msg ", 5) == 0) {
+
+            char *args = input + 5;
+
+            /* Skip leading spaces */
+            while (*args == ' ')
+                args++;
+
+            char *target = args;
+
+            /* Find the space separating the recipient and message */
+            char *separator = strchr(target, ' ');
+
+            if (separator == NULL) {
+                printf("Usage: /msg NAME message\n");
+            }
+            else {
+                *separator = '\0';
+
+                char *message = separator + 1;
+
+                /* Skip spaces before the message */
+                while (*message == ' ')
+                    message++;
+
+                if (*target == '\0' || *message == '\0') {
+                    printf("Usage: /msg PEER_NAME message\n");
+                }
+                else {
+                    membership_private_chat(target, message);
+                }
             }
         }
 
